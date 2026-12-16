@@ -69,3 +69,7 @@ You need [Godot 4.7](https://godotengine.org/download) (standard build, not .NET
 
 The details are in [LICENSE-ASSETS.md](LICENSE-ASSETS.md). Versions up to v1.0
 were released under MIT alone.
+
+## Development
+
+[Claude](https://claude.ai), Anthropic's AI assistant, is used to assist in the development of this project.
