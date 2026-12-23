@@ -6,6 +6,12 @@ const PixelArt = preload("res://src/world/pixel_art.gd")
 const Look = preload("res://src/world/look.gd")
 const Tuning = preload("res://src/core/tuning.gd")
 const Crate = preload("res://src/gameplay/crate.gd")
+const IsoCamera = preload("res://src/camera/iso_camera.gd")
+
+## Side of the squares measure_sight() checks on every roof.
+const SIGHT_STEP := 0.25
+## Radius that must be in plain view around a broken roof or a robot's stop.
+const SIGHT_REACH := 0.65
 
 
 ## One cottage. Its flat slate roof (`top`) is what everyone walks on.
@@ -16,6 +22,10 @@ class Building extends RefCounted:
 	var top := 0.0
 	## Spots taken on the roof: {x, z, r, deco}. Decor never moves; holes and patches come and go.
 	var occupied: Array = []
+	## Which squares of the roof the camera can't see (1 = hidden), row by row; empty
+	## until measure_sight() has run.
+	var hidden := PackedByteArray()
+	var hidden_across := 0
 
 
 var buildings: Array = []
@@ -104,12 +114,83 @@ func spot_ok(b: Building, x: float, z: float, r: float, deco_only: bool = false)
 	return true
 
 
-## A random free spot on the roof of `b`, kept `margin` from the edges; null if none found.
+## True when nothing stands between the camera and a circle of radius `r` at (x, z) on the
+## roof of `b`: no taller cottage, tower, tree or pot in front of it.
+func in_sight(b: Building, x: float, z: float, r: float) -> bool:
+	if b.hidden.is_empty():
+		return true
+	var corner := Vector2(b.center.x - b.size.x / 2.0, b.center.z - b.size.y / 2.0)
+	var down := int(b.hidden.size() / float(b.hidden_across))
+	for i in range(maxi(0, floori((x - r - corner.x) / SIGHT_STEP)), mini(b.hidden_across, floori((x + r - corner.x) / SIGHT_STEP) + 1)):
+		for j in range(maxi(0, floori((z - r - corner.y) / SIGHT_STEP)), mini(down, floori((z + r - corner.y) / SIGHT_STEP) + 1)):
+			if b.hidden[j * b.hidden_across + i] == 1:
+				var middle := corner + (Vector2(i, j) + Vector2(0.5, 0.5)) * SIGHT_STEP
+				if middle.distance_to(Vector2(x, z)) <= r:
+					return false
+	return true
+
+
+## Works out which parts of every roof the camera can see. The camera never turns, so
+## once is enough: call it when everything under `roots` is in place, before it is merged.
+func measure_sight(roots: Array, moving: Array = []) -> void:
+	for b in playable():
+		b.hidden_across = ceili(b.size.x / SIGHT_STEP)
+		b.hidden.resize(b.hidden_across * ceili(b.size.y / SIGHT_STEP))
+		b.hidden.fill(0)
+	var shapes: Dictionary = {}
+	for root in roots:
+		for child in root.get_children():
+			if child is Node3D and not child in moving:
+				_cast_sight(child, shapes)
+
+
+## Marks what `node` and everything in it hides from the camera.
+func _cast_sight(node: Node3D, shapes: Dictionary) -> void:
+	if not node.visible:
+		return
+	for child in node.get_children():
+		if child is Node3D:
+			_cast_sight(child, shapes)
+	var part := node as MeshInstance3D
+	if part == null or part.mesh == null or part.mesh is QuadMesh or part.material_override == PixelArt.outline_material():
+		return
+	var box: AABB = part.global_transform * part.mesh.get_aabb()
+	# Strings, bars and bulbs are too thin to hide anything.
+	var sides := [box.size.x, box.size.y, box.size.z]
+	sides.sort()
+	if sides[1] < 0.25:
+		return
+	var slope := Vector2(IsoCamera.VIEW.x, IsoCamera.VIEW.z) / IsoCamera.VIEW.y
+	var toward := IsoCamera.VIEW.normalized()
+	var into_part := part.global_transform.affine_inverse()
+	for b in playable():
+		var low := maxf(box.position.y - b.top, 0.0)
+		var high: float = box.end.y - b.top
+		if high < 0.25:
+			continue
+		# The patch of this roof that lies behind the part, as the camera sees it.
+		var corner := Vector2(b.center.x - b.size.x / 2.0, b.center.z - b.size.y / 2.0)
+		var from := (Vector2(box.position.x, box.position.z) - slope * high - corner) / SIGHT_STEP
+		var to := (Vector2(box.end.x, box.end.z) - slope * low - corner) / SIGHT_STEP
+		var down := int(b.hidden.size() / float(b.hidden_across))
+		for j in range(maxi(0, floori(from.y)), mini(down, ceili(to.y))):
+			for i in range(maxi(0, floori(from.x)), mini(b.hidden_across, ceili(to.x))):
+				if b.hidden[j * b.hidden_across + i] == 1:
+					continue
+				if not shapes.has(part.mesh):
+					shapes[part.mesh] = part.mesh.generate_triangle_mesh()
+				var eye := Vector3(corner.x + (i + 0.5) * SIGHT_STEP, b.top + 0.16, corner.y + (j + 0.5) * SIGHT_STEP)
+				if not shapes[part.mesh].intersect_segment(into_part * eye, into_part * (eye + toward * 60.0)).is_empty():
+					b.hidden[j * b.hidden_across + i] = 1
+
+
+## A random free spot on the roof of `b` that the camera can see, kept `margin` from the
+## edges; null if none found.
 func rand_spot(b: Building, margin: float, r: float, deco_only: bool = false) -> Variant:
-	for k in 40:
+	for k in 80:
 		var x := _rng.randf_range(b.center.x - b.size.x / 2.0 + margin, b.center.x + b.size.x / 2.0 - margin)
 		var z := _rng.randf_range(b.center.z - b.size.y / 2.0 + margin, b.center.z + b.size.y / 2.0 - margin)
-		if spot_ok(b, x, z, r, deco_only):
+		if spot_ok(b, x, z, r, deco_only) and in_sight(b, x, z, minf(r, SIGHT_REACH)):
 			return Vector3(x, b.top, z)
 	return null
 
@@ -203,8 +284,8 @@ func _build_houses() -> void:
 	var brick := PixelArt.toon(Color.WHITE, "brick")
 	var wood := PixelArt.toon(Color.WHITE, "wood")
 	var roof := PixelArt.toon(Color.WHITE, "wood", "slate")
-	var door := PixelArt.toon(Color.WHITE, "door", "", 1.0)
-	var cap := PixelArt.toon(Color("#4a4466"))
+	var door := PixelArt.toon(Color.WHITE, "door")
+	var cap := PixelArt.toon(Color("#b9603f"))
 	var pot := PixelArt.toon(Color("#a87a9e"))
 	var leaf := PixelArt.toon(Color("#6aa99d"))
 	var lamp := PixelArt.glow(Color("#ffd9a0"))
@@ -239,13 +320,18 @@ func _build_houses() -> void:
 			var dx := x + _rng.randf_range(-w / 4.0, w / 4.0)
 			_add(PixelArt.box(Vector3(1.2, 1.8, 0.1), wood, Vector3(dx, 0.9, z + d / 2.0 + 0.02), 0.0))
 			_add(PixelArt.box(Vector3(0.9, 1.5, 0.12), door, Vector3(dx, 0.75, z + d / 2.0 + 0.06), 0.04))
+			_add(PixelArt.ball(0.06, lamp, Vector3(dx + 0.28, 0.8, z + d / 2.0 + 0.16), 0.02))
 			for off in [-w / 4.0, w / 4.0]:
 				if _rng.randf() < 0.8:
 					var wz: float = z + off
 					var wy := h * 0.55
 					_add(PixelArt.box(Vector3(0.1, 1.0, 0.9), wood, Vector3(x + w / 2.0 + 0.03, wy, wz), 0.0))
 					_add(PixelArt.box(Vector3(0.12, 0.75, 0.62), lamp, Vector3(x + w / 2.0 + 0.06, wy, wz), 0.0))
-					_add(PixelArt.box(Vector3(0.3, 0.22, 1.0), wood, Vector3(x + w / 2.0 + 0.15, wy - 0.55, wz), 0.0))
+					# Window bars, and the warm light spilling out.
+					_add(PixelArt.box(Vector3(0.13, 0.75, 0.05), wood, Vector3(x + w / 2.0 + 0.062, wy, wz), 0.0))
+					_add(PixelArt.box(Vector3(0.13, 0.05, 0.62), wood, Vector3(x + w / 2.0 + 0.062, wy + 0.08, wz), 0.0))
+					_add(PixelArt.halo(0.85, Color("#ffa85c"), Vector3(x + w / 2.0 + 0.5, wy, wz)))
+					_add(PixelArt.box(Vector3(0.3, 0.22, 1.0), wood, Vector3(x + w / 2.0 + 0.15, wy - 0.55, wz), 0.03))
 					for k in 4:
 						_add(_no_shadow(PixelArt.box(Vector3.ONE * 0.14, flowers[_rng.randi() % 3], Vector3(x + w / 2.0 + 0.18, wy - 0.38, wz - 0.36 + k * 0.24), 0.0)))
 
@@ -264,7 +350,8 @@ func _build_houses() -> void:
 
 			var chim := Vector3(x + c0.x * inset.x, t, z + c0.y * inset.y)
 			_add(PixelArt.box(Vector3(0.8, 1.3, 0.8), brick, chim + Vector3(0, 0.65, 0)))
-			_add(PixelArt.cylinder(0.22, 0.26, 0.35, 8, cap, chim + Vector3(0, 1.45, 0)))
+			_add(PixelArt.box(Vector3(0.98, 0.16, 0.98), roof, chim + Vector3(0, 1.3, 0), 0.045))
+			_add(PixelArt.cylinder(0.2, 0.25, 0.35, 10, cap, chim + Vector3(0, 1.55, 0), 0.045))
 			_add_box(chim.x, chim.z, 0.9, 0.9, t + 1.3, b)
 			b.occupied.append({"x": chim.x, "z": chim.z, "r": 1.0, "deco": true})
 			chimneys.append(chim + Vector3(0, 1.65, 0))
@@ -273,9 +360,17 @@ func _build_houses() -> void:
 				var tx := x + c1.x * (w / 2.0 + 0.2)
 				var tz := z + c1.y * (d / 2.0 + 0.2)
 				var th := t + 1.3
-				_add(PixelArt.cylinder(1.3, 1.3, th, 12, brick, Vector3(tx, th / 2.0, tz)))
-				_add(PixelArt.cylinder(1.5, 1.5, 0.25, 12, wood, Vector3(tx, th + 0.12, tz)))
-				_add(PixelArt.box(Vector3(0.6, 0.7, 0.6), lamp, Vector3(tx + c1.x * 0.95, th - 1.1, tz + c1.y * 0.95), 0.0))
+				_add(PixelArt.cylinder(1.3, 1.3, th, 12, brick, Vector3(tx, th / 2.0, tz))).set_meta("tower", true)
+				_add(PixelArt.cylinder(1.5, 1.5, 0.25, 12, wood, Vector3(tx, th + 0.12, tz))).set_meta("tower", true)
+				# A little tiled hat with a ball on top; snow caps it in winter.
+				_add(PixelArt.cylinder(0.06, 1.62, 1.1, 16, PixelArt.toon(Color.WHITE, "slate", "slate"), Vector3(tx, th + 0.8, tz))).set_meta("tower", true)
+				if Look.snowy():
+					_add(PixelArt.cylinder(0.05, 0.86, 0.62, 14, PixelArt.toon(Look.c("snow")), Vector3(tx, th + 1.12, tz), 0.035)).set_meta("tower", true)
+				_add(PixelArt.ball(0.14, lamp, Vector3(tx, th + 1.46, tz), 0.04))
+				# One lit slit window on each side that faces the camera.
+				for face in [Vector3(1.28, 0, 0.1), Vector3(0.1, 0, 1.28)]:
+					var win := Vector3(0.1, 0.7, 0.34) if face.x > 1.0 else Vector3(0.34, 0.7, 0.1)
+					_add(PixelArt.box(win, lamp, Vector3(tx, th - 1.0, tz) + face, 0.05))
 				_add_box(tx, tz, 2.6, 2.6, th + 0.25, b)
 				b.occupied.append({"x": tx, "z": tz, "r": 2.0, "deco": true})
 			else:
@@ -294,6 +389,8 @@ func _build_houses() -> void:
 			var ln := Vector3(x + c3.x * inset.x, t, z + c3.y * inset.y)
 			_add(PixelArt.box(Vector3(0.12, 1.1, 0.12), wood, ln + Vector3(0, 0.55, 0), 0.03))
 			_add(PixelArt.box(Vector3(0.3, 0.34, 0.3), lamp, ln + Vector3(0, 1.25, 0), 0.04))
+			_add(PixelArt.cylinder(0.02, 0.28, 0.2, 4, cap, ln + Vector3(0, 1.52, 0), 0.035))
+			_add(PixelArt.halo(1.15, Color("#ffb765"), ln + Vector3(0, 1.25, 0)))
 			var light := OmniLight3D.new()
 			light.light_color = Look.c("lamp")
 			light.light_energy = Look.current["lamp_e"]
@@ -354,9 +451,10 @@ func _build_trees() -> void:
 			var root := PixelArt.box(Vector3(0.3, 0.25, 0.9), trunk, Vector3(cos(q * 2.1) * 0.45, 0.12, -sin(q * 2.1) * 0.45), 0.0)
 			root.rotation.y = q * 2.1
 			g.add_child(root)
-		for q in 6:
-			var pos := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(2.5, 3.8), _rng.randf_range(-1, 1))
-			g.add_child(PixelArt.ball(_rng.randf_range(0.9, 1.4), foliage[_rng.randi() % foliage.size()], pos, 0.06, 6))
+		for q in 7:
+			var a := q * 2.4 + _rng.randf()
+			var pos := Vector3(cos(a) * 0.95, _rng.randf_range(2.4, 3.4), sin(a) * 0.95) if q < 6 else Vector3(0, 3.9, 0)
+			g.add_child(PixelArt.ball(_rng.randf_range(0.85, 1.25), foliage[_rng.randi() % foliage.size()], pos, 0.07, 6))
 		trees.append({"pos": p, "scale": s})
 
 

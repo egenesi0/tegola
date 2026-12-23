@@ -21,6 +21,8 @@ const TERRACOTTA := Color("#c8674a")
 const BULB := Color("#ffd88a")
 const CLOTH := ["#f2c3b0", "#ffffff", "#7fb0c9", "#f4dc96", "#c9a4d8"]
 const PASTEL := ["#f7c4d8", "#bfe6d2", "#f4dc96", "#c9b8ff", "#a9d4f2"]
+## How deep the snow lies on the roofs.
+const SNOW_DEPTH := 0.1
 const ADULTS := 20
 const KIDS := 12
 
@@ -37,6 +39,9 @@ var play_spots: Array = []
 var _roads: Array = []
 var _obstacles: Array = []
 var _placed: Array = []
+# Bats and boats: {node, kind, at, phase}. They move, so they stay out of the bake.
+var _movers: Array[Dictionary] = []
+var _time := 0.0
 
 
 ## Tuning changes a layout needs; call before the village is built.
@@ -63,6 +68,13 @@ func build(m, which: String, when: String, rng_seed: int) -> void:
 	_place_little_things()
 	_dress_season()
 	_spawn_people(ADULTS, KIDS)
+	# Nothing here moves any more: merge it, so the village draws fast.
+	var moving := _movers.map(func(m): return m["node"])
+	main.village.measure_sight([main.village, self], moving + people)
+	var still := Node3D.new()
+	still.name = "Scenery"
+	main.world.add_child(still)
+	PixelArt.bake([main.village, self], still, moving, PixelArt.BLOCK, main.sun.global_basis.z)
 
 
 # ---------- the town, for the villagers ----------
@@ -448,6 +460,7 @@ func _street_lamp(at: Vector3) -> void:
 	var dark := _plain(Color("#2a2440"))
 	_add(PixelArt.box(Vector3(0.08, 2.1, 0.08), dark, at + Vector3(0, 1.05, 0), 0.015))
 	_add(PixelArt.box(Vector3(0.26, 0.32, 0.26), PixelArt.glow(Color("#ffd9a0")), at + Vector3(0, 2.25, 0), 0.025))
+	_add(PixelArt.halo(1.1, Color("#ffb765"), at + Vector3(0, 2.25, 0)))
 	_add(PixelArt.box(Vector3(0.34, 0.06, 0.34), dark, at + Vector3(0, 2.44, 0), 0.0))
 	if season == "christmas":
 		_add(PixelArt.ball(0.15, _plain(Color("#3f6f45")), at + Vector3(0, 1.8, 0.0), 0.02, 8))
@@ -538,6 +551,41 @@ func _pumpkin(at: Vector3, s: float = 1.0, lit: bool = true) -> void:
 		_add(PixelArt.box(Vector3(0.18, 0.04, 0.03) * s, glow, at + Vector3(0, 0.14 * s, 0.29 * s), 0.0))
 
 
+func _bat() -> void:
+	var ink := PixelArt.glow(Color("#1a1630"))
+	var bat := Node3D.new()
+	_add(bat)
+	for side in [-1.0, 1.0]:
+		var wing := Node3D.new()
+		bat.add_child(wing)
+		wing.add_child(PixelArt.box(Vector3(0.36, 0.03, 0.2), ink, Vector3(side * 0.2, 0, 0), 0.0))
+		wing.set_meta("side", side)
+	bat.add_child(PixelArt.ball(0.1, ink, Vector3.ZERO, 0.0, 8))
+	var a := _rng.randf() * TAU
+	var d := _rng.randf_range(5.0, 20.0)
+	_movers.append({"node": bat, "kind": "bat", "at": Vector3(d, _rng.randf_range(8.0, 14.0), a), "phase": _rng.randf() * TAU})
+
+
+func _process(delta: float) -> void:
+	if Settings.get_value("access/reduce_motion"):
+		return
+	_time += delta
+	for m in _movers:
+		var node: Node3D = m["node"]
+		var at: Vector3 = m["at"]
+		var phase: float = m["phase"]
+		if m["kind"] == "bat":
+			var a := at.z + _time * 0.35
+			node.position = Vector3(cos(a) * at.x, at.y + sin(_time * 1.3 + phase) * 0.8, sin(a) * at.x)
+			node.rotation.y = -a
+			for wing in node.get_children():
+				if wing.has_meta("side"):
+					wing.rotation.z = float(wing.get_meta("side")) * sin(_time * 14.0 + phase) * 0.7
+		else:
+			node.position.y = at.y + sin(_time * 1.1 + phase) * 0.07
+			node.rotation.z = sin(_time * 0.9 + phase) * 0.05
+
+
 func _snowman(at: Vector3) -> void:
 	var snow := _plain(Color("#f4f6fa"))
 	_add(PixelArt.ball(0.42, snow, at + Vector3(0, 0.38, 0), 0.03, 10))
@@ -602,16 +650,13 @@ func _dress_season() -> void:
 			_scatter_ground(6, func(p): _pumpkin(p, 0.9, false))
 			_alley_lines([Color("#e0a84a"), Color("#c8674a")], 5, "bulbs")
 		"winter", "christmas":
-			var flake := PixelArt.glow(Color("#f4f6fa"))
-			for k in 520:
-				var a := _rng.randf() * TAU
-				var d := _rng.randf_range(0.0, 34.0)
-				var f := PixelArt.box(Vector3.ONE * _rng.randf_range(0.05, 0.1), flake, Vector3(cos(a) * d, _rng.randf_range(0.5, 16.0), sin(a) * d), 0.0)
-				f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				_add(f)
-			for b in main.village.buildings:
-				if not b.has_meta("gone"):
-					_add(PixelArt.box(Vector3(b.size.x + 0.1, 0.12, b.size.y + 0.1), _plain(Color("#f4f6fa")), Vector3(b.center.x, b.top + 0.06, b.center.z), 0.0))
+			var snow := _plain(Look.c("snow"))
+			for b in main.village.playable():
+				# A loose blanket with the tiles peeking out around it. Everything on the
+				# roof from here on (robots, broken slates) stands on top of the snow.
+				var shape := PixelArt.loose_rect(b.size - Vector2(1.5, 1.5), _rng, 0.16, 1.1)
+				_add(PixelArt.slab(shape, SNOW_DEPTH, snow, Vector3(b.center.x, b.top, b.center.z), 0.035))
+				b.top += SNOW_DEPTH
 			var placed := 0
 			for tries in 40:
 				if placed >= 2:
@@ -637,16 +682,8 @@ func _dress_season() -> void:
 				var spot = main.village.rand_spot(b, 1.2, 0.6, true)
 				if spot != null:
 					_pumpkin(Vector3(spot.x, b.top, spot.z), 0.8)
-			var bat := _plain(Color("#1a1630"))
-			for k in 26:
-				var a := _rng.randf() * TAU
-				var d := _rng.randf_range(4.0, 24.0)
-				var at := Vector3(cos(a) * d, _rng.randf_range(7.0, 15.0), sin(a) * d)
-				for side in [-1.0, 1.0]:
-					var wing := PixelArt.box(Vector3(0.32, 0.03, 0.16), bat, at + Vector3(side * 0.15, 0, 0), 0.0)
-					wing.rotation.z = side * 0.4
-					_add(wing)
-				_add(PixelArt.ball(0.08, bat, at, 0.0, 6))
+			for k in 16:
+				_bat()
 		"easter":
 			_scatter_ground(70, _egg)
 			_scatter_ground(80, _flower)
@@ -719,9 +756,9 @@ func _build_variant() -> Dictionary:
 				_bulbs(edge, c + Vector3(0, 3.6, 0), 9, 0.5, [Color("#d9483b"), BULB] if season == "christmas" else [BULB])
 			return {"zoom": 3, "focus": c + Vector3(-2.0, 2.5, -2.0)}
 		"harbour":
-			var water := Color("#3a5a8a") if season == "winter" or season == "christmas" else Color("#2c4a7a")
+			var water := Color("#4b6480") if season == "winter" or season == "christmas" else Color("#3a5468")
 			_add(PixelArt.cylinder(70.0, 70.0, 0.2, 32, PixelArt.toon(water), Vector3(0, -0.5, 0), 0.0))
-			var wave := PixelArt.glow(Color("#6f8fc4"))
+			var wave := PixelArt.glow(Color("#7d93b8"))
 			for k in 160:
 				var a := _rng.randf() * TAU
 				var r: float = _rng.randf_range(main.village.island_radius + 1.5, 45.0)
@@ -751,6 +788,7 @@ func _build_variant() -> Dictionary:
 				_add(boat)
 				boat.position = Vector3(cos(a) * r, -0.35, sin(a) * r)
 				boat.rotation.y = _rng.randf() * TAU
+				_movers.append({"node": boat, "kind": "boat", "at": boat.position, "phase": _rng.randf() * TAU})
 				boat.add_child(PixelArt.box(Vector3(2.4, 0.5, 0.95), PixelArt.toon(Color.WHITE, "wood"), Vector3(0, 0.2, 0), 0.04))
 				boat.add_child(PixelArt.box(Vector3(2.5, 0.12, 1.05), _plain(Color(["#7fb0c9", "#f2c3b0", "#f4dc96"][k % 3])), Vector3(0, 0.5, 0), 0.03))
 				boat.add_child(PixelArt.box(Vector3(0.08, 2.2, 0.08), _plain(Color("#6b4a35")), Vector3(0.2, 1.6, 0), 0.02))
@@ -767,7 +805,8 @@ func _build_variant() -> Dictionary:
 				var b = v[i]
 				main.village.retire_building(b, 2.6)
 				for ch in main.village.get_children():
-					if ch is Node3D and ch.position.y > b.top - 0.05 and absf(ch.position.x - b.center.x) < b.size.x / 2.0 + 0.3 and absf(ch.position.z - b.center.z) < b.size.y / 2.0 + 0.3:
+					# A corner tower stands beside the roof: it keeps its hat.
+					if ch is Node3D and not ch.has_meta("tower") and ch.position.y > b.top - 0.05 and absf(ch.position.x - b.center.x) < b.size.x / 2.0 + 0.3 and absf(ch.position.z - b.center.z) < b.size.y / 2.0 + 0.3:
 						ch.visible = false
 				var mesh := PrismMesh.new()
 				var along_x: bool = b.size.x >= b.size.y
@@ -777,6 +816,14 @@ func _build_variant() -> Dictionary:
 				roof.position = Vector3(b.center.x, b.top + 1.0, b.center.z)
 				roof.rotation.y = 0.0 if along_x else PI / 2.0
 				roof.rotation.y += PI / 2.0
+				if Look.snowy():
+					# Snow lies along the ridge and leaves the lowest tiles bare.
+					var white := PrismMesh.new()
+					white.size = Vector3(mesh.size.x * 0.8, mesh.size.y * 0.8, mesh.size.z - 0.3)
+					var cover := PixelArt._instance(white, PixelArt.toon(Look.c("snow")), Vector3.ZERO, white.size, 0.05)
+					_add(cover)
+					cover.position = Vector3(b.center.x, b.top + 2.12 - white.size.y / 2.0, b.center.z)
+					cover.rotation = roof.rotation
 				_add(PixelArt.box(Vector3(0.9, 1.6, 0.9), PixelArt.toon(Color.WHITE, "brick"), Vector3(b.center.x + 1.2, b.top + 1.6, b.center.z - 0.8), 0.04))
 				_add(PixelArt.box(Vector3(1.1, 0.2, 1.1), _plain(TERRACOTTA), Vector3(b.center.x + 1.2, b.top + 2.5, b.center.z - 0.8), 0.03))
 			return {"zoom": 2, "focus": Vector3(0, 3, 0)}

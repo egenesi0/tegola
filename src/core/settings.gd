@@ -4,16 +4,26 @@ extends Node
 
 signal changed(key: String)
 
-const PATH := "user://settings.cfg"
 const RESOLUTIONS: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 const FPS_CAPS: Array[int] = [30, 60, 120, 144, 240, 0]
 ## How close the camera sits ("Village size"): screen pixels per old game-view pixel.
 const PIXEL_SIZES: Array[int] = [3, 4, 6]
+## Picture quality: share of the window's pixels the village is drawn with, and the
+## edge smoothing (Viewport.MSAA_*).
+const QUALITY_SCALES: Array[float] = [0.7, 1.0, 1.0]
+const QUALITY_MSAA: Array[int] = [Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
+## Most village pixels per 1080p pixel: a 4K window is drawn at 1440p and scaled up,
+## which ink lines survive well, unless the player asks for "Sharpest".
+const QUALITY_MOST: Array[float] = [1.0, 1.34, 3.0]
+## How softly the moonlight's shadows are blurred, and pixels across their shadow map.
+const QUALITY_SHADOWS: Array[int] = [RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW]
+const QUALITY_SHADOW_SIZES: Array[int] = [2048, 4096, 4096]
 const CURSOR_SCALES: Array[float] = [3.0, 4.0, 6.0]
 const DEFAULTS := {
 	"display/window_mode": 0,
 	"display/resolution": 2,
 	"display/pixel_size": 1,
+	"display/quality": 1,
 	"display/vsync": true,
 	"display/max_fps": 1,
 	"display/shadows": true,
@@ -23,12 +33,17 @@ const DEFAULTS := {
 	"audio/effects": 80,
 	"audio/mute_unfocused": true,
 	"controls/pan_speed": 50,
+	"controls/pad_speed": 50,
+	"controls/pad_assist": true,
+	"controls/vibration": true,
 	"controls/edge_scroll": true,
 	"controls/confine_cursor": false,
 	"controls/pause_unfocused": true,
 	"access/cursor_size": 1,
 	"access/reduce_motion": false,
 	"access/reduce_flashing": false,
+	"access/tap_to_fix": false,
+	"access/comic_words": true,
 	"access/show_tips": true,
 	"world/village": 0,
 	"world/season": 0,
@@ -42,8 +57,12 @@ const REBINDABLE := {
 	"pause": "Pause",
 }
 
+## Where it is saved; the tests point it somewhere else.
+var path := "user://settings.cfg"
 var _values: Dictionary = {}
+## Every keyboard event each rebindable action starts with (letters and arrows).
 var _default_keys: Dictionary = {}
+var _in_background := false
 
 
 func _ready() -> void:
@@ -51,7 +70,7 @@ func _ready() -> void:
 	_ensure_bus("Music")
 	_ensure_bus("Effects")
 	for action in REBINDABLE:
-		_default_keys[action] = key_for(action)
+		_default_keys[action] = InputMap.action_get_events(action).filter(func(ev: InputEvent) -> bool: return ev is InputEventKey)
 	_values = DEFAULTS.duplicate()
 	_load()
 	for key in _values:
@@ -74,7 +93,9 @@ func set_value(key: String, value: Variant) -> void:
 func reset_all() -> void:
 	_values = DEFAULTS.duplicate()
 	for action in REBINDABLE:
-		_set_key(action, _default_keys[action])
+		_clear_keys(action)
+		for ev in _default_keys[action]:
+			InputMap.action_add_event(action, ev)
 	for key in _values:
 		_apply(key)
 	_save()
@@ -94,6 +115,8 @@ func key_name(action: String) -> String:
 	var code := key_for(action)
 	if code == 0:
 		return "Not set"
+	if DisplayServer.get_name() == "headless":
+		return OS.get_keycode_string(code)
 	return OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(code))
 
 
@@ -104,20 +127,34 @@ func rebind(action: String, physical_keycode: int) -> void:
 	changed.emit("keys/" + action)
 
 
+## Replaces the first key of an action; the arrow keys, its second binding, stay.
 func _set_key(action: String, physical_keycode: int) -> void:
+	if not REBINDABLE.has(action):
+		return
+	_clear_keys(action)
+	var key := InputEventKey.new()
+	key.physical_keycode = physical_keycode as Key
+	InputMap.action_add_event(action, key)
+	for ev in _default_keys[action].slice(1):
+		if ev.physical_keycode != physical_keycode:
+			InputMap.action_add_event(action, ev)
+
+
+func _clear_keys(action: String) -> void:
 	for ev in InputMap.action_get_events(action):
 		if ev is InputEventKey:
 			InputMap.action_erase_event(action, ev)
-	var key := InputEventKey.new()
-	key.physical_keycode = physical_keycode
-	InputMap.action_add_event(action, key)
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and get_value("audio/mute_unfocused"):
-		AudioServer.set_bus_mute(0, true)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_in_background = true
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
-		AudioServer.set_bus_mute(0, false)
+		_in_background = false
+	else:
+		return
+	# Coming back must not unmute a master volume the player set to zero.
+	_set_volume("Master", int(get_value("audio/master")))
 
 
 func _apply(key: String) -> void:
@@ -167,7 +204,8 @@ func _set_volume(bus: String, percent: int) -> void:
 	if idx < 0:
 		return
 	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(percent / 100.0, 0.0001)))
-	AudioServer.set_bus_mute(idx, percent <= 0)
+	var away: bool = bus == "Master" and _in_background and bool(get_value("audio/mute_unfocused"))
+	AudioServer.set_bus_mute(idx, percent <= 0 or away)
 
 
 func _ensure_bus(bus: String) -> void:
@@ -181,7 +219,7 @@ func _ensure_bus(bus: String) -> void:
 
 func _load() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK:
+	if cfg.load(path) != OK:
 		return
 	for section in cfg.get_sections():
 		for k in cfg.get_section_keys(section):
@@ -195,4 +233,4 @@ func _save() -> void:
 	for key in _values:
 		var parts: PackedStringArray = String(key).split("/", true, 1)
 		cfg.set_value(parts[0], parts[1], _values[key])
-	cfg.save(PATH)
+	cfg.save(path)

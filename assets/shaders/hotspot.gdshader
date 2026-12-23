@@ -1,5 +1,5 @@
 // Hot-spot flash: broken roofs pulse yellow until they are fixed.
-// The pulse is chunky (part stepped, part smooth) to sit well with the pixel art.
+// The pulse snaps on and eases off, like a blinking lantern.
 // speed 0 gives a steady glow (the Reduce flashing setting).
 shader_type spatial;
 render_mode unshaded;

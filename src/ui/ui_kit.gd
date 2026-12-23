@@ -5,6 +5,7 @@ extends RefCounted
 ## with terracotta, the colour of a fixed tegola. Shantell Sans, sentence case.
 ## (The constant names are the old roof words, so every screen picks up the look.)
 
+const InkBox = preload("res://src/ui/ink_box.gd")
 const FONT_REGULAR := "res://assets/fonts/ShantellSans-Regular.ttf"
 const FONT_SEMIBOLD := "res://assets/fonts/ShantellSans-SemiBold.ttf"
 const FONT_EXTRABOLD := "res://assets/fonts/ShantellSans-ExtraBold.ttf"
@@ -20,8 +21,11 @@ const MORTAR := Color("#e2d3b5")
 ## Hover / chosen fill and progress fills.
 const PATCH := Color("#c8674a")
 const PATCH_LIGHT := Color("#e8957a")
-## Attention (warnings, keyboard focus): a deep lantern amber that reads on paper.
+## Attention (warnings): a deep lantern amber that reads on paper.
 const AMBER := Color("#9a5b00")
+## Keyboard and controller focus: lantern yellow between two ink lines, so it shows
+## both on the night and on paper.
+const FOCUS := Color("#ffcf4d")
 ## Main text: ink.
 const MIST := Color("#1a1630")
 ## Secondary text.
@@ -43,9 +47,10 @@ const BOLD_FROM := 44
 
 ## Buttons stack in one straight column now (the canvas mockup); kept for callers.
 const COURSE_OFFSET := 0
-## Hand-drawn corners: uneven radii, so no two corners match.
-const WOBBLE := [22, 8, 18, 10]
 const BORDER := 3
+
+## Called with "hover", "press" or "back" when a menu control wants a sound.
+static var play_sound := Callable()
 
 static var _theme: Theme = null
 static var _fonts: Dictionary = {}
@@ -95,6 +100,7 @@ static func theme() -> Theme:
 	th.set_stylebox("focus", "Button", focus_ring())
 	th.set_color("font_color", "Button", INK)
 	th.set_color("font_focus_color", "Button", INK)
+	th.set_color("font_outline_color", "Button", INK)
 	for key in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		th.set_color(key, "Button", ON_PATCH)
 	th.set_color("font_disabled_color", "Button", MIST_MUTED)
@@ -159,23 +165,10 @@ static func theme() -> Theme:
 	return th
 
 
-## A paper card: fill, a wobbly ink border, and a hard ink shadow offset below-right.
+## A paper card: fill, a wavering ink border, and a hard ink shadow offset below-right.
 ## `nudge` adds left padding (hover pushes the text in a little).
-static func paper_card(fill: Color, nudge: int = 0, shadow := Vector2(5, 7), border: Color = INK) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(BORDER)
-	sb.corner_radius_top_left = WOBBLE[0]
-	sb.corner_radius_top_right = WOBBLE[1]
-	sb.corner_radius_bottom_right = WOBBLE[2]
-	sb.corner_radius_bottom_left = WOBBLE[3]
-	sb.corner_detail = 6
-	sb.anti_aliasing = true
-	if shadow != Vector2.ZERO:
-		sb.shadow_color = Color(INK, 0.9)
-		sb.shadow_size = 1
-		sb.shadow_offset = shadow
+static func paper_card(fill: Color, nudge: int = 0, shadow := Vector2(5, 7), border: Color = INK) -> StyleBox:
+	var sb = InkBox.make(fill, border, BORDER, 16.0, shadow)
 	sb.content_margin_left = 44 + nudge
 	sb.content_margin_right = 44
 	sb.content_margin_top = 12
@@ -183,21 +176,8 @@ static func paper_card(fill: Color, nudge: int = 0, shadow := Vector2(5, 7), bor
 	return sb
 
 
-## Kept for older callers: a button card (the roof-tile shape of the pixel look).
-static func slate_tile(body: Color, _top: Color = SLATE, _bottom: Color = INK, nudge: int = 0) -> StyleBoxFlat:
-	return paper_card(body, nudge)
-
-
-static func field_box(bg: Color, border: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(BORDER)
-	sb.corner_radius_top_left = 10
-	sb.corner_radius_top_right = 4
-	sb.corner_radius_bottom_right = 12
-	sb.corner_radius_bottom_left = 5
-	sb.anti_aliasing = true
+static func field_box(bg: Color, border: Color) -> StyleBox:
+	var sb = InkBox.make(bg, border, BORDER, 9.0)
 	sb.content_margin_left = 18
 	sb.content_margin_right = 18
 	sb.content_margin_top = 8
@@ -205,9 +185,8 @@ static func field_box(bg: Color, border: Color) -> StyleBoxFlat:
 	return sb
 
 
-static func outline_box(border: Color) -> StyleBoxFlat:
-	var sb := field_box(Color(0, 0, 0, 0), border)
-	sb.draw_center = false
+static func outline_box(border: Color) -> StyleBox:
+	var sb := field_box(Color(INK, 0.35), border)
 	sb.content_margin_left = 26
 	sb.content_margin_right = 26
 	sb.content_margin_top = 12
@@ -215,21 +194,12 @@ static func outline_box(border: Color) -> StyleBoxFlat:
 	return sb
 
 
-## Keyboard focus: a loose amber ring drawn around the card.
-static func focus_ring() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.draw_center = false
-	sb.border_color = AMBER
-	sb.set_border_width_all(4)
-	sb.corner_radius_top_left = WOBBLE[0] + 6
-	sb.corner_radius_top_right = WOBBLE[1] + 6
-	sb.corner_radius_bottom_right = WOBBLE[2] + 6
-	sb.corner_radius_bottom_left = WOBBLE[3] + 6
-	sb.anti_aliasing = true
-	sb.expand_margin_left = 7
-	sb.expand_margin_right = 7
-	sb.expand_margin_top = 7
-	sb.expand_margin_bottom = 7
+## Focus: a loose lantern-yellow ring drawn around the control.
+static func focus_ring() -> StyleBox:
+	var sb = InkBox.make(Color(0, 0, 0, 0), FOCUS, 5.0, 20.0)
+	sb.grow = 8.0
+	sb.under = 5.0
+	sb.stray = 2.2
 	return sb
 
 
@@ -251,14 +221,50 @@ static func tile_button(text: String, width: float = 280.0) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(width, 0)
 	b.add_theme_font_size_override("font_size", SIZE_BUTTON)
-	var tilt := func(on: bool) -> void:
-		b.pivot_offset = b.size / 2.0
-		b.rotation_degrees = -1.0 if on else 0.0
-	b.mouse_entered.connect(tilt.bind(true))
-	b.mouse_exited.connect(tilt.bind(false))
-	b.focus_entered.connect(tilt.bind(true))
-	b.focus_exited.connect(tilt.bind(false))
+	b.mouse_entered.connect(_tilt.bind(b, true))
+	b.mouse_exited.connect(_tilt.bind(b, false))
+	b.focus_entered.connect(_tilt.bind(b, true))
+	b.focus_exited.connect(_tilt.bind(b, false))
+	add_sounds(b)
 	return b
+
+
+static func _tilt(b: Button, on: bool) -> void:
+	b.pivot_offset = b.size / 2.0
+	var angle := -1.2 if on else 0.0
+	if Settings.get_value("access/reduce_motion") or not b.is_inside_tree():
+		b.rotation_degrees = angle
+		return
+	var tw := b.create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(b, "rotation_degrees", angle, 0.18)
+	tw.tween_property(b, "scale", Vector2.ONE * (1.03 if on else 1.0), 0.18)
+
+
+## Gives a menu control its small sounds.
+static func add_sounds(b: BaseButton) -> void:
+	b.focus_entered.connect(sound.bind("hover"))
+	b.mouse_entered.connect(sound.bind("hover"))
+	b.pressed.connect(sound.bind("press"))
+
+
+static func sound(which: String) -> void:
+	if play_sound.is_valid():
+		play_sound.call(which)
+
+
+## Fades and lifts the children of `box` in, one after another, when a screen opens.
+static func deal_in(box: Control, delay: float = 0.0) -> void:
+	if Settings.get_value("access/reduce_motion"):
+		return
+	var k := 0
+	for child in box.get_children():
+		if not child is Control:
+			continue
+		child.modulate.a = 0.0
+		var tw := child.create_tween()
+		tw.tween_interval(delay + k * 0.05)
+		tw.tween_property(child, "modulate:a", 1.0, 0.18)
+		k += 1
 
 
 ## Big type set straight on the night: cream letters with a hard ink shadow.

@@ -6,7 +6,7 @@
 
 Tegola is a small, cozy isometric game made in Godot. A floating village sits
 under the moon, lanterns glowing on every roof, while a few robots pry the tiles
-loose. Your mouse pointer is the hammer: bonk the robots, sweep up the scraps
+loose. You are the wrench, with a mouse or a controller: bonk the robots, sweep up the scraps
 they drop, and patch every roof back up. No health, no timer, no game over.
 
 ## Get the game
@@ -18,21 +18,30 @@ it, learn from it or build it yourself.
 
 ## How it plays
 
-- **Bonk.** Click a robot to swing the hammer. Scuttlers pop in one hit,
+- **Bonk.** Tap a robot with the wrench. Scuttlers pop in one hit,
   Pryers take two, Bruisers four. Crates on the roofs break too.
-- **Sweep.** Robots and crates burst into purple scraps. Run the cursor over
+- **Sweep.** Robots and crates burst into purple scraps. Run the wrench over
   them to pick them up.
 - **Fix.** Broken roofs flash yellow. Hold the button on one for about a second
   and three scraps patch it.
+- **Sleep.** Once every roof is whole the robots fly home, you get a postcard of
+  the village, and the next one is waiting. There are five, dressed for the time
+  of year.
 
 ## Controls
 
-| Input | Action |
-|---|---|
-| Left click | Swing the hammer; hold on a broken roof to fix it |
-| Right-drag, WASD, arrow keys, screen edges | Move the camera |
-| Mouse wheel | Zoom |
-| Esc | Pause |
+| Mouse and keyboard | Controller (Xbox names) | Action |
+|---|---|---|
+| Move the mouse | Left stick | Move the wrench |
+| | D-pad | Hop to the next target |
+| Left click | A or RT | Swing; hold on a broken roof to fix it |
+| Right-drag, WASD, arrow keys, screen edges | Right stick | Move the camera |
+| | Y | Back to the middle of the village |
+| Mouse wheel | LB and RB | Zoom |
+| Esc | Start | Pause |
+
+Button prompts follow what you are holding: Xbox, PlayStation or Nintendo.
+Settings has wrench speed, aim help, vibration and "tap to fix".
 
 ## Building from source
 
@@ -51,6 +60,8 @@ You need [Godot 4.7](https://godotengine.org/download) (standard build, not .NET
 | `src/main.tscn` | Main scene |
 | `assets/` | Fonts, shaders, and `data/tuning.tres` with every gameplay value |
 | `design/game-brief.md` | The design brief: pitch, core loop, scope |
+| `tests/playthrough.gd` | Plays whole nights by itself to check the game |
+| `tools/audio/make_audio.py` | Makes the lullaby and every sound effect |
 | `production/` | Bug notes and the itch.io page |
 
 ## Credits

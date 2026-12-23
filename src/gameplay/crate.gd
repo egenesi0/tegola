@@ -21,11 +21,18 @@ func setup(b, at: Vector3, tuning: Tuning) -> void:
 	_t = tuning
 	hp = tuning.crate_hits
 	position = at
-	_body = PixelArt.box(Vector3(0.7, 0.7, 0.7), PixelArt.toon(Color.WHITE, "wood"), Vector3(0, 0.35, 0))
+	_body = PixelArt.box(Vector3(0.74, 0.7, 0.74), PixelArt.toon(Color("#b98350")), Vector3(0, 0.35, 0))
 	add_child(_body)
-	var strap := PixelArt.toon(Color("#6e5266"))
-	for y in [-0.2, 0.2]:
-		_body.add_child(PixelArt.box(Vector3(0.74, 0.1, 0.74), strap, Vector3(0, y, 0), 0.0))
+	var strap := PixelArt.toon(Color("#8a5a3c"))
+	for y in [-0.28, 0.28]:
+		_body.add_child(PixelArt.box(Vector3(0.8, 0.13, 0.8), strap, Vector3(0, y, 0), 0.0))
+	# A plank nailed across each face that shows, and a purple glint: scraps inside.
+	for side in 2:
+		var plank := PixelArt.box(Vector3(0.12, 0.66, 0.03), strap, Vector3.ZERO, 0.0)
+		plank.position = Vector3(0, 0, 0.38) if side == 0 else Vector3(0.38, 0, 0)
+		plank.rotation = Vector3(0, side * PI / 2.0, 0.85)
+		_body.add_child(plank)
+	_body.add_child(PixelArt.gem(0.1, 0.26, PixelArt.glow(Color("#c58cff")), Vector3(0, 0.44, 0), 0.03))
 
 
 ## One tap. Returns true when the crate breaks.

@@ -24,19 +24,14 @@ func launch(from: Vector3, to: Vector3) -> void:
 	_time = randf() * TAU
 	_gem = Node3D.new()
 	add_child(_gem)
-	var outer := PixelArt.ball(0.24, PixelArt.glow(COLOR), Vector3.ZERO, 0.04, 4)
-	(outer.mesh as SphereMesh).rings = 1
+	var outer := PixelArt.gem(0.23, 0.56, PixelArt.glow(COLOR), Vector3.ZERO, 0.05)
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_gem.add_child(outer)
-	var core := PixelArt.box(Vector3.ONE * 0.12, PixelArt.glow(CORE), Vector3.ZERO, 0.0)
+	# The lit facet: a smaller, paler gem riding on the upper half.
+	var core := PixelArt.gem(0.14, 0.34, PixelArt.glow(CORE), Vector3(0, 0.12, 0.05), 0.0)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_gem.add_child(core)
-	# A soft purple light so scraps glow on the roof around them.
-	var halo := OmniLight3D.new()
-	halo.light_color = COLOR
-	halo.light_energy = 0.8
-	halo.omni_range = 1.4
-	add_child(halo)
+	add_child(PixelArt.halo(0.8, COLOR))
 
 
 ## Called when the wrench sweeps over it: a little hop up, then gone.
@@ -63,6 +58,6 @@ func _process(delta: float) -> void:
 		_flight = minf(1.0, _flight + delta * 2.2)
 		position = _from.lerp(_to, _flight) + Vector3(0, sin(_flight * PI) * 1.2, 0)
 		return
-	var bob := 0.0 if Settings.get_value("access/reduce_motion") else roundf(sin(_time * 2.5) * 2.0) * 0.04
-	position = _to + Vector3(0, 0.25 + bob, 0)
+	var bob := 0.0 if Settings.get_value("access/reduce_motion") else sin(_time * 2.5) * 0.08
+	position = _to + Vector3(0, 0.34 + bob, 0)
 	_gem.rotation.y += delta * 1.5

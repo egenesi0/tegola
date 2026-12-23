@@ -1,77 +1,91 @@
 extends Node
-## Tiny procedural chiptune: sound effects and a gentle pentatonic music loop,
-## all synthesised at startup into AudioStreamWAVs (no audio files needed).
+## Tegola's sound: a music-box lullaby, crickets and a breath of wind, and the small
+## noises of wrenches, robots and tiles. Every file is made by tools/audio/make_audio.py.
 
-const RATE := 16000
-const SQUARE := 0
-const TRIANGLE := 1
-const SINE := 2
-const SAW := 3
-## A minor pentatonic, a little lower and slower than before: a night-time lullaby.
-const SCALE := [220.0, 261.6, 293.7, 329.6, 392.0, 440.0, 523.3, 587.3]
-const BASS := [110.0, 87.3, 98.0, 82.4]
-const BEAT := 0.6
+const EFFECTS := ["tok", "bonk", "pop", "crack", "whoosh", "scrap", "chime", "fanfare", "hover", "press", "back"]
+## Sounds that come often vary a little, so they don't grate.
+const VARIED := ["tok", "bonk", "pop", "crack", "whoosh"]
+## Steps of A minor pentatonic, in semitones: a run of scraps climbs it.
+const LADDER := [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24]
+const FADE_IN_SECONDS := 3.0
+## The lullaby goes on from here when the next village loads.
+static var _music_at := 0.0
 
-## Music plays only while this is true. Volumes come from the Music and Effects buses.
-var active := false
-var music_on := true
+## The music starts when this becomes true.
+var active := false:
+	set(on):
+		active = on
+		_start_music()
 
-var _sfx: Dictionary = {}
-var _notes: Dictionary = {}
-## Music notes still waiting to be synthesised, one per frame to avoid a hitch.
-var _pending: Array = []
-var _sfx_players: Array[AudioStreamPlayer] = []
-var _music_players: Array[AudioStreamPlayer] = []
-var _clock := 0.0
-var _beat := 0
+var _streams: Dictionary = {}
+var _players: Array[AudioStreamPlayer] = []
+var _music: AudioStreamPlayer
+var _air: AudioStreamPlayer
+var _low_pass: AudioEffectLowPassFilter
+var _muffle_tween: Tween
 
 
 func _ready() -> void:
-	for i in 8:
-		_sfx_players.append(_player(-4.0, &"Effects"))
-	for i in 6:
-		_music_players.append(_player(-8.0, &"Music"))
-	# Each voice: [start Hz, end Hz (0 = steady), seconds, wave, volume, delay].
-	_sfx["tok"] = _render([[520, 260, 0.12, SQUARE, 0.1, 0.0], [1200, 700, 0.05, SQUARE, 0.05, 0.0]])
-	_sfx["bonk"] = _render([[300, 110, 0.2, SQUARE, 0.22, 0.0], [900, 500, 0.08, SQUARE, 0.06, 0.0]])
-	_sfx["pop"] = _render([[400, 1400, 0.2, SQUARE, 0.1, 0.0], [880, 0, 0.35, SQUARE, 0.08, 0.08]])
-	_sfx["chime"] = _render([[784, 0, 0.4, SQUARE, 0.08, 0.0], [1175, 0, 0.5, SQUARE, 0.07, 0.09]])
-	_sfx["fanfare"] = _render([[523, 0, 0.8, SQUARE, 0.07, 0.0], [659, 0, 0.8, SQUARE, 0.07, 0.12], [784, 0, 0.8, SQUARE, 0.07, 0.24], [1047, 0, 0.8, SQUARE, 0.07, 0.36]])
-	_sfx["jump"] = _render([[330, 620, 0.12, SQUARE, 0.07, 0.0]])
-	_sfx["whoosh"] = _render([[240, 120, 0.08, TRIANGLE, 0.06, 0.0]])
-	_sfx["crack"] = _render([[200, 60, 0.3, SAW, 0.08, 0.0]])
-	_sfx["scrap"] = _render([[1318, 1760, 0.06, SQUARE, 0.05, 0.0], [1760, 0, 0.12, SINE, 0.08, 0.05]])
-	for f in SCALE:
-		_pending.append(["n%d" % int(f), [[f, 0, 1.4, SINE, 0.22, 0.0]], true])
-	for f in BASS:
-		_pending.append(["b%d" % int(f), [[f, 0, 3.8, TRIANGLE, 0.22, 0.0]], false])
+	# Menus make sounds too, and the lullaby plays on behind the pause menu.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for effect in EFFECTS:
+		_streams[effect] = load("res://assets/audio/%s.wav" % effect)
+	for i in 10:
+		_players.append(_player(0.0, &"Effects"))
+	_music = _player(-7.0, &"Music")
+	_music.stream = _looped("res://assets/audio/lullaby.ogg")
+	_air = _player(-9.0, &"Effects")
+	_air.stream = _looped("res://assets/audio/night_air.ogg")
+	_low_pass = _music_filter()
+	_low_pass.cutoff_hz = 20500.0
 
 
-## Plays a sound effect by name: tok, bonk, pop, chime, fanfare, jump, whoosh, crack, scrap.
-func play(sound: String) -> void:
-	if _sfx.has(sound):
-		_play_on(_sfx_players, _sfx[sound])
+func _exit_tree() -> void:
+	_music_at = _music.get_playback_position()
 
 
-func _process(delta: float) -> void:
-	if not _pending.is_empty():
-		var job: Array = _pending.pop_front()
-		_notes[job[0]] = _render(job[1], job[2])
-	if not active or not music_on:
+## Plays a sound effect by name (see EFFECTS), at `pitch` times its own pitch.
+func play(effect: String, pitch: float = 1.0) -> void:
+	if not _streams.has(effect):
 		return
-	_clock += delta
-	while _clock >= BEAT:
-		_clock -= BEAT
-		if _beat % 8 == 0:
-			_play_note("b%d" % int(BASS[(_beat / 8) % BASS.size()]))
-		if randf() < 0.5:
-			_play_note("n%d" % int(SCALE[randi() % SCALE.size()]))
-		_beat += 1
+	var free_player: AudioStreamPlayer = _players[0]
+	for p in _players:
+		if not p.playing:
+			free_player = p
+			break
+	free_player.stream = _streams[effect]
+	free_player.pitch_scale = pitch * (randf_range(0.94, 1.07) if VARIED.has(effect) else 1.0)
+	free_player.play()
 
 
-func _play_note(key: String) -> void:
-	if _notes.has(key):
-		_play_on(_music_players, _notes[key])
+## The pitch of the `n`th note in a rising run (0 is the first).
+func step_up(n: int) -> float:
+	return pow(2.0, float(LADDER[mini(n, LADDER.size() - 1)]) / 12.0)
+
+
+## Makes the lullaby sound as if it came from the next room (the pause menu).
+func muffle(on: bool) -> void:
+	if _muffle_tween:
+		_muffle_tween.kill()
+	_muffle_tween = create_tween()
+	_muffle_tween.tween_property(_low_pass, "cutoff_hz", 700.0 if on else 20500.0, 0.35).set_trans(Tween.TRANS_EXPO)
+
+
+func _start_music() -> void:
+	if not active or _music.playing:
+		return
+	_music.play(_music_at)
+	_air.play()
+	for p in [_music, _air]:
+		var loud: float = p.volume_db
+		p.volume_db = -40.0
+		create_tween().tween_property(p, "volume_db", loud, FADE_IN_SECONDS).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _looped(path: String) -> AudioStream:
+	var stream := load(path) as AudioStreamOggVorbis
+	stream.loop = true
+	return stream
 
 
 func _player(volume_db: float, bus: StringName) -> AudioStreamPlayer:
@@ -82,61 +96,13 @@ func _player(volume_db: float, bus: StringName) -> AudioStreamPlayer:
 	return p
 
 
-func _play_on(pool: Array[AudioStreamPlayer], stream: AudioStream) -> void:
-	for p in pool:
-		if not p.playing:
-			p.stream = stream
-			p.play()
-			return
-	pool[0].stream = stream
-	pool[0].play()
-
-
-## Synthesises voices into one mono 16-bit WAV. `echo` adds a soft feedback delay.
-func _render(voices: Array, echo: bool = false) -> AudioStreamWAV:
-	var length := 0.0
-	for v in voices:
-		length = maxf(length, float(v[5]) + float(v[2]))
-	var n := int((length + (0.9 if echo else 0.05)) * RATE)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	for v in voices:
-		var f1: float = v[0]
-		var f2: float = v[1]
-		var dur: float = v[2]
-		var wave: int = v[3]
-		var vol: float = v[4]
-		var start := int(float(v[5]) * RATE)
-		var count := int(dur * RATE)
-		var phase := 0.0
-		for i in count:
-			var t := float(i) / RATE
-			var f := f1 if f2 <= 0.0 else f1 * pow(f2 / f1, t / dur)
-			phase = fmod(phase + f / RATE, 1.0)
-			var s := 0.0
-			if wave == SQUARE:
-				s = 1.0 if phase < 0.5 else -1.0
-			elif wave == TRIANGLE:
-				s = 4.0 * absf(phase - 0.5) - 1.0
-			elif wave == SAW:
-				s = 2.0 * phase - 1.0
-			else:
-				s = sin(phase * TAU)
-			var env := vol * t / 0.01 if t < 0.01 else vol * pow(0.0001 / vol, (t - 0.01) / maxf(dur - 0.01, 0.001))
-			var idx := start + i
-			if idx < n:
-				buf[idx] += s * env
-	if echo:
-		var d := int(0.42 * RATE)
-		for i in range(d, n):
-			buf[i] += buf[i - d] * 0.35
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	for i in n:
-		data.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32767.0))
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = RATE
-	wav.stereo = false
-	wav.data = data
-	return wav
+## The low-pass filter on the Music bus; made once, kept from village to village.
+func _music_filter() -> AudioEffectLowPassFilter:
+	var bus := AudioServer.get_bus_index(&"Music")
+	for k in AudioServer.get_bus_effect_count(bus):
+		var there := AudioServer.get_bus_effect(bus, k) as AudioEffectLowPassFilter
+		if there != null:
+			return there
+	var filter := AudioEffectLowPassFilter.new()
+	AudioServer.add_bus_effect(bus, filter)
+	return filter

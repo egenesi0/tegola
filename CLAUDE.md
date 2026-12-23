@@ -1,7 +1,7 @@
 # Tegola: notes for Claude
 
-Cozy isometric pixel-art game: fix roofs, bonk robots, mouse only, no fail
-state. The design record is `design/game-brief.md`; read it before changing
+Cozy isometric game, hand-drawn in ink ("Ink & lantern"): fix roofs, bonk
+robots, mouse or controller, no fail state. The design record is `design/game-brief.md`; read it before changing
 gameplay.
 
 ## Stack
@@ -13,8 +13,12 @@ gameplay.
 
 ## Conventions
 
-- Code lives in `src/<system>/`, assets in `assets/`, tests in `tests/unit/`
-  and `tests/integration/` (gdUnit4).
+- Code lives in `src/<system>/`, assets in `assets/`, tests in `tests/`.
+- `tests/playthrough.gd` plays whole nights by itself with a pretend controller;
+  run it after gameplay, menu or input changes (command at the top of the file).
+- Sounds are made by `tools/audio/make_audio.py`; change them there, not by hand.
+- Every new control needs a mouse way, a controller way and a drawn prompt
+  (`src/ui/glyph.gd`).
 - Naming: PascalCase classes, snake_case files, variables and scenes,
   SCREAMING_SNAKE constants, past-tense signals.
 - Static typing everywhere. Doc comments on public functions.
@@ -25,7 +29,7 @@ gameplay.
 
 ## Keep / avoid
 
-- Keep the calm, no-pressure feel and the night-time pixel diorama look.
+- Keep the calm, no-pressure feel and the night-time, hand-drawn cartoon look.
 - Avoid health, damage, timers and fail screens.
 
 ## Git workflow

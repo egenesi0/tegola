@@ -2,13 +2,17 @@ extends Control
 ## Pause menu: the same paper buttons as the title screen, over a darkened village.
 
 signal resume_pressed
+signal next_pressed
 signal settings_pressed
 signal title_pressed
 signal quit_pressed
 
 const UiKit = preload("res://src/ui/ui_kit.gd")
+const PromptBar = preload("res://src/ui/prompt_bar.gd")
 
 var _resume: Button
+## Only there once the village has been put to sleep.
+var _next: Control
 
 
 func _ready() -> void:
@@ -38,6 +42,10 @@ func _ready() -> void:
 	_resume = UiKit.tile_button("Resume")
 	_resume.pressed.connect(func() -> void: resume_pressed.emit())
 	column.add_child(UiKit.course(_resume, 0))
+	var next := UiKit.tile_button("Next village")
+	next.pressed.connect(func() -> void: next_pressed.emit())
+	_next = UiKit.course(next, 0)
+	column.add_child(_next)
 	var settings := UiKit.tile_button("Settings")
 	settings.pressed.connect(func() -> void: settings_pressed.emit())
 	column.add_child(UiKit.course(settings, UiKit.COURSE_OFFSET))
@@ -48,13 +56,21 @@ func _ready() -> void:
 	quit.pressed.connect(func() -> void: quit_pressed.emit())
 	column.add_child(UiKit.course(quit, UiKit.COURSE_OFFSET))
 
+	var prompts = PromptBar.new().setup([["choose", "Choose"], ["leave", "Resume"]])
+	add_child(prompts)
+	prompts.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 48)
+	prompts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	prompts.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
-func open() -> void:
+
+## `can_move_on` adds the way to the next village.
+func open(can_move_on: bool = false) -> void:
 	visible = true
+	_next.visible = can_move_on
 	_resume.grab_focus()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and event.is_action_pressed("pause"):
+	if visible and (event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel")):
 		resume_pressed.emit()
 		get_viewport().set_input_as_handled()
