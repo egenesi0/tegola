@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## The player is the wrench: a small ink-drawn wrench that replaces the mouse
-## pointer in game. Its jaw sits on the pointer; it tilts over a target and
-## swings on click.
+## pointer in game and is what a controller's stick moves. Its jaw sits on the point
+## it was placed at; it tilts over a target and swings on a click.
 
 ## The wrench is drawn in "sprite units" (a 16 x 16 box, the old pixel grid), then
 ## scaled by the cursor size setting: a cream head with an open jaw, a terracotta
@@ -65,15 +65,17 @@ func _ready() -> void:
 	_pivot.rotation = REST_ANGLE
 	_apply_size()
 	Settings.changed.connect(_on_setting_changed)
+	InputDevice.changed.connect(func() -> void: set_game_mode(_in_game))
 	set_game_mode(false)
 
 
-## In game the wrench replaces the pointer; in menus the normal pointer is back.
+## In game the wrench replaces the pointer; in menus the normal pointer is back, unless
+## a controller is being used.
 func set_game_mode(on: bool) -> void:
 	_in_game = on
 	_pivot.visible = on
 	var confine: bool = Settings.get_value("controls/confine_cursor")
-	if on:
+	if on or InputDevice.using_pad:
 		Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN if confine else Input.MOUSE_MODE_HIDDEN
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CONFINED if confine else Input.MOUSE_MODE_VISIBLE
@@ -103,12 +105,9 @@ func swing() -> void:
 	_swing_tween.tween_property(_pivot, "rotation", rest, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func _process(_delta: float) -> void:
-	if not _in_game:
-		return
-	var s := _scale()
-	var head_offset := ((HEAD - GRIP) * s).rotated(REST_ANGLE)
-	_pivot.position = get_viewport().get_mouse_position() - head_offset
+## Puts the wrench's jaw at a point of the screen.
+func place(at: Vector2) -> void:
+	_pivot.position = at - (HEAD - GRIP) * _scale()
 
 
 func _scale() -> float:

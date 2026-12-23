@@ -21,12 +21,18 @@ extends Resource
 @export var fix_hold_seconds: float = 1.2
 ## How close the pointer must pass to a scrap to pick it up.
 @export var scrap_pickup_radius: float = 14.0
+## The controller's sweep is this many times wider: a stick is less exact than a mouse.
+@export var pad_sweep: float = 1.8
 
 @export_group("Broken roofs")
 ## Robots stop prying once this many roofs are broken.
 @export var max_holes: int = 10
 ## Broken roofs already there when the game starts.
 @export var start_holes: int = 5
+## Extra broken roofs for every village already put to sleep since the game was opened.
+@export var holes_per_night: int = 1
+## Never more broken roofs than this at the start of a night.
+@export var most_start_holes: int = 9
 ## Seconds a fresh patch takes to fade back to the roof colour.
 @export var patch_fade_seconds: float = 40.0
 
@@ -84,9 +90,15 @@ extends Resource
 @export var zoom_levels: PackedFloat32Array = PackedFloat32Array([9.0, 11.0, 13.0, 16.0, 20.0])
 ## Index into zoom_levels used at the start.
 @export var default_zoom: int = 2
+## How quickly the zoom settles (larger is snappier).
+@export var zoom_ease: float = 9.0
 ## Camera speed (units per second) at the lowest and highest "Camera speed" setting.
 @export var pan_speed_min: float = 4.0
 @export var pan_speed_max: float = 16.0
+## Speed of the wrench on a controller (px per second at 1080p) at the lowest and
+## highest "Wrench speed" setting.
+@export var pad_speed_min: float = 500.0
+@export var pad_speed_max: float = 1700.0
 ## Distance from the window edge (px at 1080p) that starts edge scrolling.
 @export var edge_scroll_margin: float = 12.0
 ## How far from the island centre the camera may wander.

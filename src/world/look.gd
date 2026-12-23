@@ -3,18 +3,23 @@ extends RefCounted
 ## plus the seasonal changes (Seasons picks which one applies today).
 ## Call set_season() before the village is built: materials read `current` once.
 
+## Soft noise for the washes, hatching and paper (made by tools/art/make_noise.py).
+const NOISE: Texture2D = preload("res://assets/shaders/noise.png")
+
 const BASE := {
 	# night and light
 	"bg": "#2a3d6b", "ambient": "#8592c2", "ambient_e": 0.68,
 	"sun": "#b4c0ff", "sun_e": 1.0,
 	"lamp": "#ffcf9e", "lamp_e": 1.3, "lamp_range": 3.6,
 	# paper overlay
-	"paper": "#f3ead8", "grain": 0.06, "weave": 0.1, "vignette": 0.3,
+	"paper": "#fbf3e4", "grain": 0.05, "weave": 0.03, "vignette": 0.34,
 	# ink
-	"ink": "#1a1630", "line": 0.035, "wobble": 0.7,
-	"hatch": 0.55, "spacing": 7.0, "wash": 0.22,
+	"ink": "#1a1630", "wobble": 0.7,
+	"hatch": 0.6, "spacing": 9.0, "wash": 0.22,
 	# surfaces, by the old pixel-texture kind
-	"slate": "#c8674a", "slate_top": "#c8674a", "tiles": 0.35,
+	"slate": "#c8674a", "slate_top": "#cf6b4c", "tiles": 0.6,
+	# snow lying on roofs, benches and planters (winter and Christmas)
+	"snow": "#f1f4fa",
 	"brick": "#efe0c2", "alt1": "#f2c3b0", "alt2": "#f4dc96",
 	"wood": "#8a5a3c", "grass": "#6e9867", "dirt": "#b49372", "door": "#4f7f86",
 	"road": "#d3c29e",
@@ -25,7 +30,7 @@ const BASE := {
 ## The old pixel-art colours, in the order of BASE["foliage"].
 const OLD_FOLIAGE := ["#f5a9c8", "#f7c4d8", "#e58fb5", "#ffd1e3"]
 
-const WINTER := {"bg": "#24346a", "grass": "#e6ecf3", "slate_top": "#eef1f6", "tiles": 0.12, "road": "#dfe4ea",
+const WINTER := {"bg": "#24346a", "grass": "#dfe7f2", "road": "#dfe4ea",
 	"foliage": ["#e9eef4", "#dfe6ee", "#cfd9e3", "#f3f6f9"], "ambient": "#8a96c8", "ambient_e": 0.72, "sun": "#c9d6ff", "leaf": "#dfe6ee"}
 const SEASONS := {
 	"summer": {},
@@ -64,6 +69,11 @@ static func c(key: String) -> Color:
 	return Color(current[key])
 
 
+## True when snow lies on the village.
+static func snowy() -> bool:
+	return season == "winter" or season == "christmas"
+
+
 ## Fills an ink material for a surface: `color` is what the world code asked for,
 ## `side_kind` / `top_kind` the old texture kinds ("slate", "brick", ...).
 static func dress(m: ShaderMaterial, color: Color, side_kind: String, top_kind: String) -> void:
@@ -74,6 +84,7 @@ static func dress(m: ShaderMaterial, color: Color, side_kind: String, top_kind: 
 		var html := "#" + color.to_html(false)
 		if current["recolor"].has(html):
 			col = Color(current["recolor"][html])
+	m.set_shader_parameter("noise_map", NOISE)
 	m.set_shader_parameter("tint", col)
 	if top_kind != "":
 		m.set_shader_parameter("use_top", true)
@@ -106,6 +117,7 @@ static func paper_overlay(shader: Shader) -> ColorRect:
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pm := ShaderMaterial.new()
 	pm.shader = shader
+	pm.set_shader_parameter("noise_map", NOISE)
 	pm.set_shader_parameter("paper", c("paper"))
 	pm.set_shader_parameter("grain", current["grain"])
 	pm.set_shader_parameter("weave", current["weave"])

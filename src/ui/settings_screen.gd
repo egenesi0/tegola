@@ -1,36 +1,45 @@
 extends Control
-## Settings: slate-tile tabs on the left, label and control rows on the right.
+## Settings: tabs on the left, label and control rows on a sheet of paper on the right.
+## On a controller LB and RB turn the pages, and left and right change a value.
 ## Every change applies and saves immediately through the Settings autoload.
 
 signal back_pressed
 
 const UiKit = preload("res://src/ui/ui_kit.gd")
+const Stepper = preload("res://src/ui/stepper.gd")
+const PromptBar = preload("res://src/ui/prompt_bar.gd")
 const CONTROL_WIDTH := 420.0
 
 ## Rows per tab. Types: choice, toggle, slider, key, note.
 const SECTIONS := [
 	{"name": "Display", "rows": [
-		{"type": "choice", "key": "display/window_mode", "label": "Window mode", "options": ["Windowed", "Borderless fullscreen", "Exclusive fullscreen"]},
+		{"type": "choice", "key": "display/window_mode", "label": "Window mode", "options": ["Windowed", "Borderless", "Exclusive"]},
 		{"type": "choice", "key": "display/resolution", "label": "Window size", "hint": "Used in windowed mode", "options": []},
+		{"type": "choice", "key": "display/quality", "label": "Picture quality", "hint": "Eases off by itself if the game runs slow, except on Sharpest", "options": ["Fast", "Smooth", "Sharpest"]},
 		{"type": "choice", "key": "display/pixel_size", "label": "Village size", "hint": "Smaller shows more of the village", "options": ["Small", "Normal", "Large"]},
+		{"type": "toggle", "key": "display/shadows", "label": "Shadows"},
 		{"type": "toggle", "key": "display/vsync", "label": "V-sync", "hint": "Stops tearing, may add a little input delay"},
 		{"type": "choice", "key": "display/max_fps", "label": "Frame-rate limit", "options": ["30", "60", "120", "144", "240", "No limit"]},
-		{"type": "toggle", "key": "display/shadows", "label": "Shadows"},
 		{"type": "toggle", "key": "display/show_fps", "label": "Show frame rate"},
 	]},
 	{"name": "Village", "rows": [
-		{"type": "choice", "key": "world/village", "label": "Village", "hint": "Used the next time you open the game", "options": ["Surprise me", "Terraced borgo", "Piazza with a fountain", "Harbour and lighthouse", "Pitched tegole roofs", "Festa night"]},
-		{"type": "choice", "key": "world/season", "label": "Time of year", "hint": "Used the next time you open the game", "options": ["Follow the calendar", "Summer", "Spring", "Autumn", "Winter", "Christmas", "Halloween", "Easter"]},
+		{"type": "note", "label": "What the title screen opens with. During a night, a change waits until you go back to the title."},
+		{"type": "choice", "key": "world/village", "label": "Village", "options": ["Surprise me", "Terraced borgo", "Piazza", "Harbour", "Pitched roofs", "Festa night"]},
+		{"type": "choice", "key": "world/season", "label": "Time of year", "options": ["By the calendar", "Summer", "Spring", "Autumn", "Winter", "Christmas", "Halloween", "Easter"]},
 	]},
 	{"name": "Sound", "rows": [
 		{"type": "slider", "key": "audio/master", "label": "Master volume"},
 		{"type": "slider", "key": "audio/music", "label": "Music volume"},
-		{"type": "slider", "key": "audio/effects", "label": "Effects volume", "hint": "Hammer, robots and chimes"},
+		{"type": "slider", "key": "audio/effects", "label": "Effects volume", "hint": "Wrench, robots, chimes and crickets"},
 		{"type": "toggle", "key": "audio/mute_unfocused", "label": "Mute when in the background"},
 	]},
 	{"name": "Controls", "rows": [
-		{"type": "note", "label": "Left click a broken roof or a robot to swing the hammer. Right-drag to move the camera, scroll to zoom."},
-		{"type": "slider", "key": "controls/pan_speed", "label": "Camera speed", "hint": "For keys and screen edges"},
+		{"type": "note", "label": "Controller"},
+		{"type": "slider", "key": "controls/pad_speed", "label": "Wrench speed"},
+		{"type": "toggle", "key": "controls/pad_assist", "label": "Aim help", "hint": "The wrench settles on what is near it"},
+		{"type": "toggle", "key": "controls/vibration", "label": "Vibration"},
+		{"type": "note", "label": "Mouse and keyboard"},
+		{"type": "slider", "key": "controls/pan_speed", "label": "Camera speed", "hint": "For keys, screen edges and the right stick"},
 		{"type": "toggle", "key": "controls/edge_scroll", "label": "Move camera at screen edges"},
 		{"type": "toggle", "key": "controls/confine_cursor", "label": "Keep the cursor inside the window"},
 		{"type": "toggle", "key": "controls/pause_unfocused", "label": "Pause when in the background"},
@@ -40,11 +49,13 @@ const SECTIONS := [
 		{"type": "key", "action": "pan_right"},
 		{"type": "key", "action": "pause"},
 	]},
-	{"name": "Accessibility", "rows": [
-		{"type": "choice", "key": "access/cursor_size", "label": "Hammer cursor size", "options": ["Small", "Medium", "Large"]},
-		{"type": "toggle", "key": "access/reduce_motion", "label": "Reduce motion", "hint": "Calmer camera, still markers, no title drop"},
+	{"name": "Comfort", "rows": [
+		{"type": "choice", "key": "access/cursor_size", "label": "Wrench size", "options": ["Small", "Medium", "Large"]},
+		{"type": "toggle", "key": "access/tap_to_fix", "label": "Tap to fix", "hint": "Repairs go on without holding the button"},
+		{"type": "toggle", "key": "access/reduce_motion", "label": "Reduce motion", "hint": "Calmer camera, still lines and markers"},
 		{"type": "toggle", "key": "access/reduce_flashing", "label": "Reduce flashing", "hint": "Robots don't flash white when hit"},
-		{"type": "toggle", "key": "access/show_tips", "label": "Show tips and messages"},
+		{"type": "toggle", "key": "access/comic_words", "label": "Comic words", "hint": "BONK! and POP! over the robots"},
+		{"type": "toggle", "key": "access/show_tips", "label": "Tips and messages"},
 	]},
 ]
 
@@ -103,12 +114,17 @@ func _ready() -> void:
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		# Rows reached with the keyboard or a controller scroll into view.
+		scroll.follow_focus = true
 		var rows := VBoxContainer.new()
 		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		# Room on the right so the scrollbar never sits on top of the controls.
 		var pad := MarginContainer.new()
 		pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pad.add_theme_constant_override("margin_right", 24)
+		pad.add_theme_constant_override("margin_right", 28)
+		# Focus rings are drawn outside the controls: leave them room.
+		for side in ["left", "top", "bottom"]:
+			pad.add_theme_constant_override("margin_" + side, 14)
 		pad.add_child(rows)
 		rows.add_theme_constant_override("separation", 22)
 		scroll.add_child(pad)
@@ -120,7 +136,8 @@ func _ready() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 24)
 	outer.add_child(footer)
-	var note := UiKit.night_title("Changes are saved as you make them.", UiKit.SIZE_SMALL)
+	var note := HBoxContainer.new()
+	note.add_child(PromptBar.new().setup([["tabs", "Pages"], ["leave", "Back"]]))
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	footer.add_child(note)
@@ -128,6 +145,7 @@ func _ready() -> void:
 	reset.text = "Reset to defaults"
 	reset.theme_type_variation = "GhostButton"
 	reset.pressed.connect(func() -> void: Settings.reset_all())
+	UiKit.add_sounds(reset)
 	footer.add_child(reset)
 	var back := UiKit.tile_button("Back", 220.0)
 	back.pressed.connect(func() -> void: back_pressed.emit())
@@ -160,11 +178,32 @@ func _refresh_all() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if visible and _listening == "" and (event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel")):
 		back_pressed.emit()
-		get_viewport().set_input_as_handled()
+	elif visible and _listening == "" and event.is_action_pressed("tab_next"):
+		_turn_page(1)
+	elif visible and _listening == "" and event.is_action_pressed("tab_prev"):
+		_turn_page(-1)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _turn_page(by: int) -> void:
+	for i in _tabs.size():
+		if _tabs[i].button_pressed:
+			var next := posmod(i + by, _tabs.size())
+			_show_page(next)
+			_tabs[next].grab_focus()
+			return
 
 
 func _input(event: InputEvent) -> void:
 	if _listening == "":
+		return
+	if event is InputEventJoypadButton and event.pressed:
+		# Nothing to press on a controller here: put things back as they were.
+		_listening = ""
+		_refresh_all()
+		get_viewport().set_input_as_handled()
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
@@ -184,12 +223,18 @@ func _build_row(row: Dictionary) -> Control:
 		var note := UiKit.label(row["label"], UiKit.SIZE_SMALL, UiKit.MIST_MUTED)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.custom_minimum_size = Vector2(600, 0)
+		if String(row["label"]).length() < 24:
+			# A short note is a heading for the rows under it.
+			note.add_theme_font_override("font", UiKit.font_bold())
+			note.add_theme_font_size_override("font_size", UiKit.SIZE_BODY + 4)
+			note.add_theme_color_override("font_color", UiKit.PATCH)
 		return note
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 32)
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 2)
+	text.alignment = BoxContainer.ALIGNMENT_CENTER
 	var title := String(row.get("label", ""))
 	if row["type"] == "key":
 		title = Settings.REBINDABLE[row["action"]]
@@ -217,21 +262,19 @@ func _build_row(row: Dictionary) -> Control:
 	return line
 
 
-func _choice(row: Dictionary) -> OptionButton:
+func _choice(row: Dictionary) -> Control:
 	var key: String = row["key"]
-	var ob := OptionButton.new()
-	ob.custom_minimum_size = Vector2(CONTROL_WIDTH, 0)
 	var options: Array = row["options"]
 	if key == "display/resolution":
 		options = []
 		for r in Settings.RESOLUTIONS:
 			options.append("%d by %d" % [r.x, r.y])
-	for o in options:
-		ob.add_item(String(o))
-	ob.get_popup().add_theme_font_size_override("font_size", UiKit.SIZE_BODY)
-	ob.item_selected.connect(_on_choice.bind(key))
-	_refreshers.append(_refresh_choice.bind(ob, key))
-	return ob
+	var stepper = Stepper.new()
+	stepper.options = options
+	stepper.custom_minimum_size = Vector2(CONTROL_WIDTH, 0)
+	stepper.stepped.connect(_on_choice.bind(key))
+	_refreshers.append(_refresh_choice.bind(stepper, key))
+	return stepper
 
 
 func _toggle(key: String) -> Button:
@@ -239,6 +282,7 @@ func _toggle(key: String) -> Button:
 	b.toggle_mode = true
 	b.custom_minimum_size = Vector2(150, 0)
 	b.toggled.connect(_on_toggle.bind(b, key))
+	UiKit.add_sounds(b)
 	_refreshers.append(_refresh_toggle.bind(b, key))
 	return b
 
@@ -264,6 +308,7 @@ func _key_button(action: String) -> Button:
 	b.theme_type_variation = "FieldButton"
 	b.custom_minimum_size = Vector2(CONTROL_WIDTH, 0)
 	b.pressed.connect(_listen.bind(action, b))
+	UiKit.add_sounds(b)
 	_refreshers.append(_refresh_key.bind(b, action))
 	return b
 
@@ -274,7 +319,7 @@ func _on_choice(index: int, key: String) -> void:
 	Settings.set_value(key, index)
 
 
-func _refresh_choice(ob: OptionButton, key: String) -> void:
+func _refresh_choice(ob: Button, key: String) -> void:
 	ob.select(int(Settings.get_value(key)))
 	if key == "display/window_mode":
 		ob.disabled = Settings.is_window_locked()
@@ -306,6 +351,7 @@ func _refresh_slider(s: HSlider, value: Label, key: String) -> void:
 
 
 func _listen(action: String, b: Button) -> void:
+	_refresh_all()
 	_listening = action
 	_listening_button = b
 	b.text = "Press a key (Esc to cancel)"

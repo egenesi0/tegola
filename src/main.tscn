@@ -1,13 +1,13 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dfubc2o7f5i5"]
 
-[ext_resource type="Script" path="res://src/main.gd" id="1_main"]
-[ext_resource type="Script" path="res://src/world/village.gd" id="2_village"]
-[ext_resource type="Script" path="res://src/camera/iso_camera.gd" id="4_camera"]
-[ext_resource type="Script" path="res://src/fx/cube_particles.gd" id="5_particles"]
-[ext_resource type="Script" path="res://src/world/ambient_life.gd" id="6_ambient"]
-[ext_resource type="Script" path="res://src/audio/chiptune.gd" id="7_audio"]
-[ext_resource type="Script" path="res://src/ui/hud.gd" id="8_hud"]
-[ext_resource type="Script" path="res://src/ui/hammer_cursor.gd" id="9_hammer"]
+[ext_resource type="Script" uid="uid://b2c4f7dj8yb2h" path="res://src/main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://3wp2n5x8dqpe" path="res://src/world/village.gd" id="2_village"]
+[ext_resource type="Script" uid="uid://bp21cutv3mpyx" path="res://src/camera/iso_camera.gd" id="4_camera"]
+[ext_resource type="Script" uid="uid://bf6d3h5whsnre" path="res://src/fx/cube_particles.gd" id="5_particles"]
+[ext_resource type="Script" uid="uid://bru6g4r1sw4m1" path="res://src/world/ambient_life.gd" id="6_ambient"]
+[ext_resource type="Script" uid="uid://c5j83pq5ip7oc" path="res://src/audio/chiptune.gd" id="7_audio"]
+[ext_resource type="Script" uid="uid://c7iu187bf1jx3" path="res://src/ui/hud.gd" id="8_hud"]
+[ext_resource type="Script" uid="uid://bqnggxec5n7jh" path="res://src/ui/hammer_cursor.gd" id="9_hammer"]
 
 [sub_resource type="Environment" id="Environment_tegola"]
 background_mode = 1
@@ -16,10 +16,10 @@ ambient_light_source = 2
 ambient_light_color = Color(0.56, 0.58, 0.86, 1)
 ambient_light_energy = 0.45
 
-[node name="Main" type="Node"]
+[node name="Main" type="Node" unique_id=1340588401]
 script = ExtResource("1_main")
 
-[node name="GameView" type="SubViewportContainer" parent="."]
+[node name="GameView" type="SubViewportContainer" parent="." unique_id=1227685462]
 texture_filter = 2
 anchors_preset = 15
 anchor_right = 1.0
@@ -29,43 +29,45 @@ grow_vertical = 2
 mouse_filter = 2
 stretch = true
 
-[node name="World" type="SubViewport" parent="GameView"]
+[node name="World" type="SubViewport" parent="GameView" unique_id=1295180957]
 handle_input_locally = false
 size = Vector2i(1920, 1080)
 render_target_update_mode = 4
+msaa_3d = 2
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="GameView/World"]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="GameView/World" unique_id=1555965435]
 environment = SubResource("Environment_tegola")
 
-[node name="Sun" type="DirectionalLight3D" parent="GameView/World"]
+[node name="Sun" type="DirectionalLight3D" parent="GameView/World" unique_id=2090327658]
 light_color = Color(0.76, 0.78, 1, 1)
 light_energy = 0.5
 shadow_enabled = true
 directional_shadow_mode = 0
-directional_shadow_max_distance = 140.0
+directional_shadow_max_distance = 95.0
+shadow_blur = 1.2
 
-[node name="IsoCamera" type="Camera3D" parent="GameView/World"]
+[node name="IsoCamera" type="Camera3D" parent="GameView/World" unique_id=1050583494]
 projection = 1
 size = 20.0
 far = 200.0
 script = ExtResource("4_camera")
 
-[node name="Village" type="Node3D" parent="GameView/World"]
+[node name="Village" type="Node3D" parent="GameView/World" unique_id=1931445658]
 script = ExtResource("2_village")
 
-[node name="AmbientLife" type="Node3D" parent="GameView/World"]
+[node name="AmbientLife" type="Node3D" parent="GameView/World" unique_id=671683793]
 script = ExtResource("6_ambient")
 
-[node name="Particles" type="Node3D" parent="GameView/World"]
+[node name="Particles" type="Node3D" parent="GameView/World" unique_id=1138197142]
 script = ExtResource("5_particles")
 
-[node name="Chiptune" type="Node" parent="."]
+[node name="Chiptune" type="Node" parent="." unique_id=1246165195]
 script = ExtResource("7_audio")
 
-[node name="Hud" type="CanvasLayer" parent="."]
+[node name="Hud" type="CanvasLayer" parent="." unique_id=1812216754]
 script = ExtResource("8_hud")
 
-[node name="Menus" type="CanvasLayer" parent="."]
+[node name="Menus" type="CanvasLayer" parent="." unique_id=2083840443]
 
-[node name="HammerCursor" type="CanvasLayer" parent="."]
+[node name="HammerCursor" type="CanvasLayer" parent="." unique_id=228481838]
 script = ExtResource("9_hammer")

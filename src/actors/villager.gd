@@ -53,6 +53,11 @@ func setup(r: RandomNumberGenerator, is_child: bool, t, season: String = "summer
 	vendor = is_vendor
 	elder = not child and not vendor and rng.randf() < 0.22
 	_build(season)
+	PixelArt.fuse(_body)
+	# Body and head cast the shadow; thin limbs would only add work for the graphics card.
+	for limb in _legs + _arms:
+		for part in limb.find_children("*", "MeshInstance3D", true, false):
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if child:
 		speed = rng.randf_range(2.0, 2.7)
 		scale = Vector3.ONE * rng.randf_range(0.58, 0.7)
